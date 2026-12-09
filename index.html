@@ -1248,6 +1248,8 @@ body.theme-ocean { --series-1: #2a78d6; --series-2: #eb6834; }
 
 /* ===== 3D QSHE (V1.01) — light IFM style ===== */
 .ver-up { margin-left: 6px; padding: 1px 6px; border-radius: 8px; background: #f59e0b; color: #1c1917; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.v3d-bchips button.grp { border-style: dashed; font-weight: 700; } .v3d-bchips button.grp small { font-size: 10.5px; padding: 0 6px; border-radius: 8px; background: rgba(0,0,0,.08); margin-left: 2px; } .v3d-bchips button.grp.on small { background: rgba(255,255,255,.3); }
+.v3d-bchips .grp-sep { align-self: center; color: var(--muted); font-weight: 800; padding: 0 2px; }
 .bu-sw { display: inline-flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
 .bu-sw button { display: inline-flex; align-items: center; gap: 7px; border: 1.5px solid color-mix(in srgb, var(--bu) 45%, transparent); background: #fff; color: #1e293b; border-radius: 10px; padding: 7px 14px; font: inherit; font-weight: 700; font-size: 13px; cursor: pointer; transition: background .15s, color .15s; }
 .bu-sw button i { width: 10px; height: 10px; border-radius: 3px; background: var(--bu); }
@@ -6789,9 +6791,20 @@ function v3dEnsure() {
   } catch (e) { /* ignore */ }
 }
 /** buildings shown under the current BU filter */
+/** building groups shown as one chip (e.g. the 5 SLS buildings = SummerLaSalle) */
+const V3_GROUP_NAMES = { sls: "SummerLaSalle" };
+function v3dGroupOf(b) { const k = String((b && b.unitName) || "").trim().toLowerCase(); if (!k) return ""; return DB.get("v3dBuildings", []).filter((x) => String(x.unitName || "").trim().toLowerCase() === k).length > 1 ? k : ""; }
+const v3dGroupName = (k) => V3_GROUP_NAMES[k] || (DB.get("v3dBuildings", []).find((x) => String(x.unitName || "").trim().toLowerCase() === k) || {}).unitName || k;
+function v3dSetGroup(k) {
+  V3.grp = k || null; V3.sel = null; V3.flr = null; V3.blk = null;
+  const m = k ? DB.get("v3dBuildings", []).find((b) => v3dGroupOf(b) === k) : null;
+  if (m && V3.bu !== v3dBuOf(m)) { V3.bu = v3dBuOf(m); IrSafeUI.group = V3.bu; document.querySelectorAll("#topbar [data-bu]").forEach((x) => x.classList.toggle("on", x.dataset.bu === V3.bu)); }
+  if (V3.R) v3dRebuild(true); else v3dRenderSide();
+}
 function v3dBuList(bs) {
   const all = bs || DB.get("v3dBuildings", []), ord = (b) => V3_BU.findIndex((x) => x[0] === v3dBuOf(b));
-  const list = V3.bu && V3.bu !== "all" ? all.filter((b) => v3dBuOf(b) === V3.bu) : all;
+  let list = V3.bu && V3.bu !== "all" ? all.filter((b) => v3dBuOf(b) === V3.bu) : all;
+  if (V3.grp) { const g = list.filter((b) => v3dGroupOf(b) === V3.grp); if (g.length) list = g; else V3.grp = null; }
   return list.map((b, i) => [b, i]).sort((x, y) => ord(x[0]) - ord(y[0]) || x[1] - y[1]).map((x) => x[0]); // Township → Live & Play → Workplace
 }
 
@@ -7501,7 +7514,7 @@ function v3dBoardFollow(id) {
 }
 function v3dSetBu(bu) {
   V3.bu = bu && bu !== V3.bu ? bu : "all";
-  V3.sel = null; V3.flr = null; V3.blk = null;
+  V3.grp = null; V3.sel = null; V3.flr = null; V3.blk = null;
   IrSafeUI.group = V3.bu === "all" ? "ALL" : V3.bu; IrSafeUI.site = "ALL";
   document.querySelectorAll("#topbar [data-bu]").forEach((x) => x.classList.toggle("on", x.dataset.bu === V3.bu));
   if (V3.R) v3dRebuild(true); else v3dRenderSide();
@@ -7695,7 +7708,7 @@ function v3dKpisHtml(b, D, list) {
   units.forEach((u) => { const a = mpStats([u.id], range), base = mpBaselineStats(u.id) || a; if (!a.done) return; bt += base.risk.critical + base.risk.high; at += a.risk.critical + a.risk.high; });
   const fixedN = Math.max(0, bt - at), fixedPct = bt ? (fixedN / bt) * 100 : null;
   const crit = S ? S.risk.critical : 0, high = S ? S.risk.high : 0;
-  const st = b ? (D[b.id] || {}).irStat || irStats([], false) : list ? irStats(V3.bu && V3.bu !== "all" ? irAll().filter((r) => r.report === V3.bu) : [].concat(...all.map((o) => o.ir)), false) : irStats(irAll(), false), band = v3dSafeBand(st.best);
+  const st = b ? (D[b.id] || {}).irStat || irStats([], false) : list ? irStats(V3.bu && V3.bu !== "all" && !V3.grp ? irAll().filter((r) => r.report === V3.bu) : [].concat(...all.map((o) => o.ir)), false) : irStats(irAll(), false), band = v3dSafeBand(st.best);
   let last = null; DB.get("mpScores", []).forEach((r) => { if (ids.includes(r.unitId) && r.date && (!last || r.date > last.date)) last = r; });
   const lu = last ? units.find((u) => u.id === last.unitId) : null, ago = last ? Math.max(0, mpDayNum(todayISO()) - mpDayNum(last.date)) : 0;
   const ov = mpOverallStatusOf(pct), sum = (f) => all.reduce((a, o) => a + f(o), 0);
@@ -7725,11 +7738,29 @@ function v3dRenderSide() {
   // building chips
   const bc = document.getElementById("v3d-bchips");
   const buN = V3_BU.find((x) => x[0] === V3.bu);
-  bc.innerHTML = `<button class="${!V3.sel ? "on" : ""}" data-campus="1">🏙 ${buN ? mt("ภาพรวม ", "All · ") + buN[1] : mt("ภาพรวมทุกอาคาร", "All buildings")}</button>` + v3dBuList(bs).map((x) => { const o = D[x.id] || {}; return `<button class="${V3.sel === x.id ? "on" : ""}" data-sel="${x.id}"><i style="background:${V3_CSS[o.status || "none"]}"></i>${mpEsc(x.name)}</button>`; }).join("");
-  bc.querySelector("[data-campus]").addEventListener("click", () => v3dSelect(null));
+  const chip = (x) => { const o = D[x.id] || {}; return `<button class="${V3.sel === x.id ? "on" : ""}" data-sel="${x.id}"><i style="background:${V3_CSS[o.status || "none"]}"></i>${mpEsc(x.name)}</button>`; };
+  const worst = (xs) => ["crit", "warn", "ok"].find((k) => xs.some((x) => (D[x.id] || {}).status === k)) || "none";
+  if (b && !V3.grp && v3dGroupOf(b)) V3.grp = v3dGroupOf(b);   // a building of a group was picked (3D click): show its group
+  let chips = "";
+  if (V3.grp) {
+    const mem = v3dBuList(bs);
+    chips = `<button data-campus="1">← 🏙 ${buN ? mt("ภาพรวม ", "All · ") + buN[1] : mt("ภาพรวมทุกอาคาร", "All buildings")}</button>` +
+      `<button class="grp ${!V3.sel ? "on" : ""}" data-grp="${mpEsc(V3.grp)}"><i style="background:${V3_CSS[worst(mem)]}"></i>${mpEsc(v3dGroupName(V3.grp))} <small>${mem.length}</small></button><span class="grp-sep">›</span>` + mem.map(chip).join("");
+  } else {
+    const seen = new Set(), list = v3dBuList(bs);
+    chips = `<button class="${!V3.sel ? "on" : ""}" data-campus="1">🏙 ${buN ? mt("ภาพรวม ", "All · ") + buN[1] : mt("ภาพรวมทุกอาคาร", "All buildings")}</button>` + list.map((x) => {
+      const g = v3dGroupOf(x); if (!g) return chip(x);
+      if (seen.has(g)) return ""; seen.add(g);
+      const mem = list.filter((y) => v3dGroupOf(y) === g);
+      return `<button class="grp" data-grp="${mpEsc(g)}" title="${mem.map((y) => mpEsc(y.name)).join(" · ")}"><i style="background:${V3_CSS[worst(mem)]}"></i>${mpEsc(v3dGroupName(g))} <small>${mem.length}</small> ▸</button>`;
+    }).join("");
+  }
+  bc.innerHTML = chips;
+  bc.querySelector("[data-campus]").addEventListener("click", () => { if (V3.grp) v3dSetGroup(null); else v3dSelect(null); });
+  bc.querySelectorAll("[data-grp]").forEach((x) => x.addEventListener("click", () => v3dSetGroup(x.dataset.grp)));
   bc.querySelectorAll("[data-sel]").forEach((x) => x.addEventListener("click", () => { V3.tab = "ov"; v3dSelect(x.dataset.sel); }));
   // KPIs (white cards) — same numbers and colours as the back office
-  document.getElementById("v3d-kpis").innerHTML = v3dKpisHtml(b, D, b ? null : V3.bu && V3.bu !== "all" ? v3dBuList(bs) : null);
+  document.getElementById("v3d-kpis").innerHTML = v3dKpisHtml(b, D, b ? null : (V3.bu && V3.bu !== "all") || V3.grp ? v3dBuList(bs) : null);
   v3dRenderLeft();
   // floor tabs
   const ft = document.getElementById("v3d-ftabs");
@@ -7862,7 +7893,7 @@ function v3dAllowedBu() {
 function v3dModeSwitchHtml() {
   const on = (v) => (State.view === v ? "on" : ""), allow = v3dAllowedBu();
   const bu = State.view === "v3d" ? `<div class="bu-sw" role="group" aria-label="BU">${V3_BU.filter((x) => allow.includes(x[0])).map(([id, th, en, col]) => `<button data-bu="${id}" class="${V3.bu === id ? "on" : ""}" style="--bu:${col}" title="${mt("แสดงเฉพาะ ", "Show only ")}${th}${mt(" · กดซ้ำเพื่อดูทั้งหมด", " · click again for all")}"><i></i>${mt(th, en)}</button>`).join("")}</div>` : "";
-  return bu + `<div class="mode-sw" role="group" aria-label="3D / back office"><button data-mode="v3d" class="${on("v3d")}">3D</button><button data-mode="dashboard" class="${State.view === "v3d" ? "" : "on"}">${mt("หลังบ้าน", "Back office")}</button></div>`;
+  return bu + `<div class="mode-sw" role="group" aria-label="3D / back office"><button data-mode="v3d" class="${on("v3d")}">3D-QSHE</button><button data-mode="dashboard" class="${State.view === "v3d" ? "" : "on"}">${mt("หลังบ้าน", "Back office")}</button></div>`;
 }
 function v3dWireModeSwitch() {
   document.querySelectorAll("#topbar [data-mode]").forEach((b) => b.addEventListener("click", () => navigate(b.dataset.mode)));
